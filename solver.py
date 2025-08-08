@@ -38,7 +38,24 @@ def analyzeWordList( wordList ):
             score += rankedLetters.index(ch)
         wordScores[word] = score
     
-    return [ key for key, _ in sorted(wordScores.items(), key=lambda item: item[1], reverse = True)]    
+    return [ key for key, _ in sorted(wordScores.items(), key=lambda item: item[1], reverse = True)]
+
+def getTopSuggestions( wordList, quantity ):
+    suggestions = []
+
+    if quantity > len(wordList):
+        quantity = len(wordList)
+
+    for l in range(len(wordList[0]), 0, -1):
+        for word in wordList:
+            if len(set(word)) == l:
+                suggestions.append(word)
+            if len(suggestions) == quantity:
+                return suggestions
+    
+    return suggestions
+
+       
 
 def testGuess( guess, actual ):
     result = []
@@ -161,32 +178,42 @@ def processGuesses( wordList, guess ):
         
     if len(set(response)) == 1:
         if set(response).issubset(winningSet):
-            return 0
+            return 0, 0
     subset = refineWordList( wordList, guess, response )
-    ordered = analyzeWordList( subset )
-    return ordered
+    topSuggestions = getTopSuggestions( subset, 10)
+    return subset, topSuggestions
+
+def submitAttempt( wordList, guess ):
+    
+    if guess not in wordList:
+        print("Try another word.")
+        return -1, wordList
+    else:
+        wordList, suggestions = processGuesses( wordList, guess )
+        if wordList == 0:
+            return 1, wordList
+        print(f"Try one of these: {suggestions}")
+        return 0, wordList
 
 def solveGame( wordList, startWord ):
-    print(f"Try: {startWord}")
+    print(f"Trying: {startWord}")
     i = 0
+    attemptResult, wordList = submitAttempt( wordList, startWord )
     while i < MAX_TRIES:
-        guess=input("Word Attempted:")
-        if guess not in wordList:
-            print("Try another word.")
-        else:
-            wordList = processGuesses( wordList, guess )
-            if wordList == 0:
-                print("You won!")
-                sys.exit(0)
-            print(f"Try one of these: {wordList}")
+        if attemptResult == 0:
             i += 1
+        elif attemptResult == 1:
+            print("You won!")
+            return
+        guess=input("Word Attempted:")
+        attemptResult, wordList = submitAttempt( wordList, guess )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Wordle Solver")
     parser.add_argument("-f", "--file", help="list of words")
-    parser.add_argument("-w", "--word", help="word being solved for")
-    parser.add_argument("-s", "--start", help="starting word for solving")
+    parser.add_argument("-w", "--word", help="Play the game and give the word being solved for")
+    parser.add_argument("-s", "--start", help="Starting word for solving an online game.")
  
     args = parser.parse_args()
     actual = args.word
@@ -212,10 +239,11 @@ if __name__ == "__main__":
         sys.exit(1)
 
     wordList = getListOfWords( wordFile )
+    ordered = analyzeWordList( wordList )
 
     if actual is not None:
         print("Let's play Wordle")
-        playWordle( wordList, actual )
+        playWordle( ordered, actual )
     else:
         print("Let's solve Wordle")
-        solveGame( wordList, startWord )
+        solveGame( ordered, startWord )
