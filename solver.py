@@ -13,6 +13,10 @@ FILE_5LETTER_WORDS = 'list_5letters.txt'
 FILE_6LETTER_WORDS = 'list_6letters.txt'
 MAX_TRIES = 5
 
+CORRECT_PLACE = "G"
+WRONG_PLACE = "Y"
+WRONG_LETTER = "B"
+
 def getListOfWords( fileName ):
 
     with open( fileName ) as f:
@@ -23,29 +27,34 @@ def getListOfWords( fileName ):
 
 def analyzeWordList( wordList ):
     letters = {}
+    # cycle through the words in the list and get the frequency each letter appears
     for word in wordList:
         x = Counter(word)
         for ch in x:
             letters[ch] = x[ch] + letters.get(ch,0)
 
+    # sort the letters from lowest to highest frequency
     rankedLetters = [ key for key, _ in sorted(letters.items(), key=lambda item: item[1]) ]
 
     wordScores = {}
 
+    # assign a word score to each word with the most used letter having a score of 26 and the least used letter having a score of 0
     for word in wordList:
         score = 0
         for ch in word:
             score += rankedLetters.index(ch)
         wordScores[word] = score
     
+    # return a list of the words sorted by score with the highest scores first
     return [ key for key, _ in sorted(wordScores.items(), key=lambda item: item[1], reverse = True)]
 
 def getTopSuggestions( wordList, quantity ):
     suggestions = []
-
+    # if the quantity looking for is more than we, let's adjust our expectations
     if quantity > len(wordList):
         quantity = len(wordList)
 
+    # suggest by finding the first words that have most number of unique letters (eliminate as many letters as possible)
     for l in range(len(wordList[0]), 0, -1):
         for word in wordList:
             if len(set(word)) == l:
@@ -105,11 +114,10 @@ def analyzeGuess( guess, response ):
     letterFeedback = defaultdict(list)
 
     for i, (ch, r) in enumerate(zip(guess, response )):
-        r = int(r)
         letterFeedback[ch].append(r)
-        if r == 2:
+        if r == CORRECT_PLACE:
             greens[i] = ch
-        elif r == 1:
+        elif r == WRONG_PLACE:
             yellows[i] = ch
         else:
             greys.append(i)
@@ -165,11 +173,12 @@ def refineWordList( words, guess, response ):
 
 
 def processGuesses( wordList, guess ):
-    validSet = {"0","1","2"}
-    winningSet = {"2"}
+    validSet = {WRONG_LETTER,WRONG_PLACE,CORRECT_PLACE}
+    winningSet = {CORRECT_PLACE}
     invalid_response = True
+    # keep prompting for a valid response for guesses
     while invalid_response:
-        print(f"Input response (0 - Wrong, 1 - Place, 2 - Correct) for each letter:")
+        print(f"Input response ({WRONG_LETTER} - Wrong, {WRONG_PLACE} - Place, {CORRECT_PLACE} - Correct) for each letter:")
         response=input("Response:")
         if len(response) == len(guess) and validSet.issuperset(response):
                 invalid_response = False
