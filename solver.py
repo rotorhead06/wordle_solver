@@ -2,6 +2,7 @@ import argparse
 import sys
 from colorama import Fore, Back, init
 from collections import Counter, defaultdict
+from wordfreq import word_frequency
 
 init(autoreset=True)
 correct = Back.GREEN + Fore.YELLOW
@@ -17,46 +18,46 @@ CORRECT_PLACE = "G"
 WRONG_PLACE = "Y"
 WRONG_LETTER = "B"
 
-def getListOfWords( fileName ):
+def get_list_of_words( file_name ):
 
-    with open( fileName ) as f:
+    with open( file_name ) as f:
         lines = f.readlines()
-        wordList = [line.strip() for line in lines]
+        word_list = [line.strip() for line in lines]
 
-    return wordList
+    return word_list
 
-def analyzeWordList( wordList ):
+def analyze_word_list( word_list ):
     letters = {}
     # cycle through the words in the list and get the frequency each letter appears
-    for word in wordList:
+    for word in word_list:
         x = Counter(word)
         for ch in x:
             letters[ch] = x[ch] + letters.get(ch,0)
 
     # sort the letters from lowest to highest frequency
-    rankedLetters = [ key for key, _ in sorted(letters.items(), key=lambda item: item[1]) ]
+    ranked_letters = [ key for key, _ in sorted(letters.items(), key=lambda item: item[1]) ]
 
-    wordScores = {}
+    word_scores = {}
 
     # assign a word score to each word with the most used letter having a score of 26 and the least used letter having a score of 0
-    for word in wordList:
+    for word in word_list:
         score = 0
         for ch in word:
-            score += rankedLetters.index(ch)
-        wordScores[word] = score
+            score += ranked_letters.index(ch)
+        word_scores[word] = score
     
     # return a list of the words sorted by score with the highest scores first
-    return [ key for key, _ in sorted(wordScores.items(), key=lambda item: item[1], reverse = True)]
+    return [ key for key, _ in sorted(word_scores.items(), key=lambda item: item[1], reverse = True)]
 
-def getTopSuggestions( wordList, quantity ):
+def get_top_suggestions( word_list, quantity ):
     suggestions = []
     # if the quantity looking for is more than we, let's adjust our expectations
-    if quantity > len(wordList):
-        quantity = len(wordList)
+    if quantity > len(word_list):
+        quantity = len(word_list)
 
     # suggest by finding the first words that have most number of unique letters (eliminate as many letters as possible)
-    for l in range(len(wordList[0]), 0, -1):
-        for word in wordList:
+    for l in range(len(word_list[0]), 0, -1):
+        for word in word_list:
             if len(set(word)) == l:
                 suggestions.append(word)
             if len(suggestions) == quantity:
@@ -64,7 +65,8 @@ def getTopSuggestions( wordList, quantity ):
     
     return suggestions
 
-       
+def rank_words_by_commonness(words):
+    return sorted(words, key=lambda w: word_frequency(w, 'en'), reverse=True)
 
 def testGuess( guess, actual ):
     result = []
@@ -78,7 +80,7 @@ def testGuess( guess, actual ):
             result[i] = incorrect + guess[i].lower()
     return result
 
-def playWordle( wordList, actual ):
+def playWordle( word_list, actual ):
 
     if len(actual) > 5:
         print("Actual word is too long")
@@ -88,14 +90,14 @@ def playWordle( wordList, actual ):
         print("Actual word is too short")
         sys.exit(1)
 
-    if actual not in wordList:
+    if actual not in word_list:
         print(f"Word \'{actual}\' is not in list.")
         sys.exit(1)
 
     i = 0
     while i < MAX_TRIES:
         guess = input(f"Enter Guess {i+1}:")
-        if guess not in wordList:
+        if guess not in word_list:
             print("Guess is not in list of words.")
         elif guess == actual:
             print("Correct!!")
@@ -107,14 +109,14 @@ def playWordle( wordList, actual ):
     if i == MAX_TRIES:
         print("Better luck next time!")
 
-def analyzeGuess( guess, response ):
+def analyze_guess( guess, response ):
     greens = {}
     yellows = {}
     greys = []
-    letterFeedback = defaultdict(list)
+    letter_feedback = defaultdict(list)
 
     for i, (ch, r) in enumerate(zip(guess, response )):
-        letterFeedback[ch].append(r)
+        letter_feedback[ch].append(r)
         if r == CORRECT_PLACE:
             greens[i] = ch
         elif r == WRONG_PLACE:
@@ -122,21 +124,31 @@ def analyzeGuess( guess, response ):
         else:
             greys.append(i)
 
-    requiredCounts = {}
-    forbiddenCounts = {}
+    required_counts = {}
+    forbidden_counts = {}
 
-    for ch, results in letterFeedback.items():
-        numRequired = results.count(2) + results.count(1)
+    for ch, results in letter_feedback.items():
+        numRequired = results.count(CORRECT_PLACE) + results.count(WRONG_PLACE)
         if numRequired > 0:
-            requiredCounts[ch] = numRequired
-        if results.count(0) > 0:
-            forbiddenCounts[ch] = len(results)
+            required_counts[ch] = numRequired
+        if results.count(WRONG_LETTER) > 0:
+            forbidden_counts[ch] = len(results)
 
-    return greens, yellows, greys, requiredCounts, forbiddenCounts
+    return greens, yellows, greys, required_counts
 
+def violates_gray_rules(word, guess, greys, required_counts, word_letter_counts):
+    # Return True if a word violates any grey letter rules
+    for idx in greys:
+        ch = guess[idx]
+        if ch not in required_counts:
+            if ch in word:
+                return True
+        elif word_letter_counts[ch] > required_counts[ch]:
+            return True
+    return False
 
-def refineWordList( words, guess, response ):
-    greens, yellows, greys, requiredCounts, forbiddenCounts = analyzeGuess( guess, response )
+def refine_word_list( words, guess, response ):
+    greens, yellows, greys, required_counts = analyze_guess( guess, response )
 
     filtered = []
 
@@ -150,72 +162,90 @@ def refineWordList( words, guess, response ):
             continue
 
         # count the letters in the word
-        wordLetterCounts = Counter(word)
+        word_letter_counts = Counter(word)
 
         # if there's not enough of a letter, skip the word
-        if any(wordLetterCounts.get(ch,0) < requiredCounts[ch] for ch in requiredCounts):
+        if any(word_letter_counts.get(ch,0) < required_counts[ch] for ch in required_counts):
             continue
 
-        # greys are stored by location, not character
-        for i in greys:
-            ch = guess[i]
-            # if this character is not required
-            if ch not in requiredCounts:
-                if ch in word:
-                    break
-            else:
-                if wordLetterCounts[ch] > requiredCounts[ch]:
-                    break
-        else:
-            filtered.append(word)
+        # Check greys
+        if violates_gray_rules(word, guess, greys, required_counts, word_letter_counts):
+            continue
+
+        filtered.append(word)
 
     return filtered
 
 
-def processGuesses( wordList, guess ):
-    validSet = {WRONG_LETTER,WRONG_PLACE,CORRECT_PLACE}
-    winningSet = {CORRECT_PLACE}
+def get_game_response( guess ):
+    valid_set = {WRONG_LETTER,WRONG_PLACE,CORRECT_PLACE}
     invalid_response = True
     # keep prompting for a valid response for guesses
     while invalid_response:
         print(f"Input response ({WRONG_LETTER} - Wrong, {WRONG_PLACE} - Place, {CORRECT_PLACE} - Correct) for each letter:")
         response=input("Response:")
-        if len(response) == len(guess) and validSet.issuperset(response):
+        response=response.upper()
+        if len(response) == len(guess) and valid_set.issuperset(response):
                 invalid_response = False
         else:
             print("Invalid response. Try again.")
-        
-    if len(set(response)) == 1:
-        if set(response).issubset(winningSet):
-            return 0, 0
-    subset = refineWordList( wordList, guess, response )
-    topSuggestions = getTopSuggestions( subset, 10)
-    return subset, topSuggestions
-
-def submitAttempt( wordList, guess ):
     
-    if guess not in wordList:
-        print("Try another word.")
-        return -1, wordList
-    else:
-        wordList, suggestions = processGuesses( wordList, guess )
-        if wordList == 0:
-            return 1, wordList
-        print(f"Try one of these: {suggestions}")
-        return 0, wordList
+    return response
+     
 
-def solveGame( wordList, startWord ):
-    print(f"Trying: {startWord}")
-    i = 0
-    attemptResult, wordList = submitAttempt( wordList, startWord )
-    while i < MAX_TRIES:
-        if attemptResult == 0:
-            i += 1
-        elif attemptResult == 1:
-            print("You won!")
+def get_subset_and_suggestions ( word_list, guess, response):
+    valid_response = True
+    # refine the word list
+    subset = refine_word_list( word_list, guess, response )
+    if (len(subset) == 0):
+        print("Ran out of suggestions, re-try last guess and suggestions")
+        subset = word_list
+        valid_response = False
+    # get the top suggestions
+    top_suggestions = get_top_suggestions( subset, 10 )
+    ranked_suggestions = rank_words_by_commonness( top_suggestions )
+    return subset, ranked_suggestions, valid_response
+
+def validate_guess( word_list, guess ):
+    # if guess isn't in the list, return False to try again
+    if guess not in word_list:
+        print("Try another word.")
+        return False
+    else:
+        return True
+
+def solve_game( word_list, guess ):
+    winning_set = {CORRECT_PLACE}
+
+    print(f"Trying: {guess}")
+    
+    for attempt in range(MAX_TRIES):
+        # wait for a valid guess, then keep going
+        while not validate_guess( word_list, guess ):
+            guess = input("Word Attempted:")
+        
+        response = get_game_response( guess )
+        # if the responses only character is the winning set:
+        if set(response).issubset(winning_set):
+            print("You won!!")
             return
+        
+        # if the guess isn't a winner, get suggestions for the next attampt
+        word_list, suggestions, valid_response = get_subset_and_suggestions ( word_list, guess, response)
+        if valid_response:
+            attempt += 1
+        print(f"Try one of these: {','.join(suggestions)}")
         guess=input("Word Attempted:")
-        attemptResult, wordList = submitAttempt( wordList, guess )
+        
+    #last try:
+    response = get_game_response( guess )
+    # if the responses only character is the winning set:
+    if set(response).issubset(winning_set):
+        print("You won!!")
+    else:
+        print("You ran out of tries! Better luck next time!")        
+        
+        
 
 
 if __name__ == "__main__":
@@ -226,33 +256,33 @@ if __name__ == "__main__":
  
     args = parser.parse_args()
     actual = args.word
-    startWord = args.start
-    wordLength = 5
+    start_word = args.start
+    word_length = 5
     if actual is not None:
-        wordLength = len(actual)
-    elif startWord is not None:
-        wordLength = len(startWord)
+        word_length = len(actual)
+    elif start_word is not None:
+        word_length = len(start_word)
     else:
         print("No -s or -w supplied... exiting.")
         sys.exit(1)
 
     print("Getting list of words...")
     if args.file is not None:
-        wordFile = args.file
-    elif wordLength == 6:
-        wordFile = FILE_6LETTER_WORDS
-    elif wordLength == 5:
-        wordFile = FILE_5LETTER_WORDS
+        word_file = args.file
+    elif word_length == 6:
+        word_file = FILE_6LETTER_WORDS
+    elif word_length == 5:
+        word_file = FILE_5LETTER_WORDS
     else:
-        print(f"No list available for word length: {wordLength}")
+        print(f"No list available for word length: {word_length}")
         sys.exit(1)
 
-    wordList = getListOfWords( wordFile )
-    ordered = analyzeWordList( wordList )
+    word_list = get_list_of_words( word_file )
+    ordered = analyze_word_list( word_list )
 
     if actual is not None:
         print("Let's play Wordle")
         playWordle( ordered, actual )
     else:
         print("Let's solve Wordle")
-        solveGame( ordered, startWord )
+        solve_game( ordered, start_word )
